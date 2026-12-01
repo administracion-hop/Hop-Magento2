@@ -40,6 +40,9 @@ class WebserviceFindExistingShipmentTest extends TestCase
     /** @var string[] URLs llamadas, en orden */
     private $calls = [];
 
+    /** @var string[] líneas que el módulo dejó en su registro, en orden */
+    private $logs = [];
+
     /** @var array punto de retiro del pedido (hop_envios_order_pickup_point) */
     private $orderPoint = ['pickup_point_id' => 'punto-7', 'original_pickup_point_id' => 'punto-7'];
 
@@ -52,6 +55,10 @@ class WebserviceFindExistingShipmentTest extends TestCase
         $helper->method('getCustomerDocumentAttribute')->willReturn('dni');
         $helper->method('getPackageData')->willReturn(['value' => 100, 'weight' => 1]);
         $helper->method('getPackageDataForShipment')->willReturn(['value' => 50, 'weight' => 1]);
+        $helper->method('log')->willReturnCallback(function ($message) {
+            // El módulo también registra arreglos (por ejemplo, la solicitud a Hop).
+            $this->logs[] = is_string($message) ? $message : (string)json_encode($message);
+        });
 
         $factory = $this->createMock(CurlFactory::class);
         $factory->method('create')->willReturnCallback(function () {
@@ -347,5 +354,79 @@ class WebserviceFindExistingShipmentTest extends TestCase
 
         $this->assertIsString($result);
         $this->assertSame('399999934877191', json_decode($result, true)['tracking_nro']);
+    }
+
+    /**
+     * Líneas del registro que describen los bultos encontrados (una por bulto vigente).
+     *
+     * @return string[]
+     */
+    private function foundShipmentLogs(): array
+    {
+        return array_values(array_filter($this->logs, fn ($line) => strpos($line, ': bulto en Hop ') !== false));
+    }
+
+    /**
+     * Si los envíos con la referencia no corresponden al pedido, el registro dice qué encontró, sin
+     * guardar el correo del cliente de ninguno de los dos lados.
+     */
+    public function testMismatchLogsWhatWasFoundWithoutCustomerData(): void
+    {
+        $other = array_merge(
+            $this->row('399999934877355', 'otro.cliente@hop.test', 'punto-9'),
+            ['status' => 'PENP', 'estimated_dropoff_date' => '2026-11-27 12:06:37']
+        );
+        $samePointOtherEmail = array_merge(
+            $this->row('399999934877356', 'otro.cliente@hop.test'),
+            ['status' => 'PENP', 'estimated_dropoff_date' => '2026-11-27 12:06:37']
+        );
+        $annulled = array_merge($this->row('399999934877357'), ['status' => 'ANU']);
+        $this->responses = [self::LOGIN, $this->search([$other, $samePointOtherEmail, $annulled])];
+
+        $result = $this->webservice->findExistingShipment($this->order(), 1);
+
+        $this->assertSame(Webservice::EXISTING_MISMATCH, $result['result']);
+        $this->assertSame(
+            [
+                'Referencia MENZE-IS000000051: bulto en Hop 399999934877355, estado PENP, fecha estimada de'
+                    . ' despacho 2026-11-27 12:06:37, correo del cliente no coincide, punto de retiro no coincide',
+                'Referencia MENZE-IS000000051: bulto en Hop 399999934877356, estado PENP, fecha estimada de'
+                    . ' despacho 2026-11-27 12:06:37, correo del cliente no coincide, punto de retiro coincide',
+            ],
+            $this->foundShipmentLogs(),
+            'una línea por bulto vigente; el anulado no se lista'
+        );
+        foreach ($this->logs as $line) {
+            $this->assertStringNotContainsString('@', $line, 'el registro no guarda correos');
+        }
+    }
+
+    /**
+     * Si coinciden más o menos bultos que envíos de Magento, también se registra qué había.
+     */
+    public function testAmbiguousLogsWhatWasFound(): void
+    {
+        $this->responses = [self::LOGIN, $this->search([$this->row('1'), $this->row('2')])];
+
+        $result = $this->webservice->findExistingShipment($this->order(), 1);
+
+        $this->assertSame(Webservice::EXISTING_AMBIGUOUS, $result['result']);
+        $logs = $this->foundShipmentLogs();
+        $this->assertCount(2, $logs);
+        $this->assertStringContainsString('bulto en Hop 1, estado sin estado, fecha estimada de despacho sin fecha,'
+            . ' correo del cliente coincide, punto de retiro coincide', $logs[0]);
+    }
+
+    /**
+     * Cuando se recupera el envío, el registro no lista los bultos uno por uno.
+     */
+    public function testFoundDoesNotListBultos(): void
+    {
+        $this->responses = [self::LOGIN, $this->search([$this->row('399999934877191')])];
+
+        $result = $this->webservice->findExistingShipment($this->order(), 1);
+
+        $this->assertSame(Webservice::EXISTING_FOUND, $result['result']);
+        $this->assertSame([], $this->foundShipmentLogs());
     }
 }

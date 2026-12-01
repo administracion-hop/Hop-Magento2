@@ -88,10 +88,17 @@ cliente con el email de envío de Magento.
 
 Después de usarlo:
 
-- El mensaje en pantalla refleja lo que respondió Hop: *"Orden enviada a Hop
-  correctamente"* o *"Error al enviar la orden a Hop"*.
+- El mensaje en pantalla dice cómo terminó: *"Orden enviada a Hop correctamente"* o
+  *"Error al enviar la orden a Hop: …"* con el motivo, el mismo que queda en el bloque Hop del
+  pedido (por ejemplo, *No se pudo comprobar si el envío ya existía en Hop*). Si el intento
+  falla sin dejar un motivo nuevo, el mensaje es *"Error al enviar la orden a Hop"*, junto con
+  el aviso que haya dado Hop.
 - El botón **Enviar a HOP** desaparece y en su lugar aparecen **Descargar etiqueta HOP** y
   **Estado HOP**.
+
+Un pedido en **Parcial** o **Ya existe en Hop** no se vuelve a mandar: el envío ya existe en
+Hop. El botón no aparece en ese estado; si se usa desde una página del pedido abierta desde
+antes, no se llama a Hop y el mensaje muestra el motivo guardado en el pedido.
 
 > **Importante:** este camino produce siempre **un solo bulto**. Si el pedido ya se
 > despachó por acá, ya no podés convertirlo en multibulto.

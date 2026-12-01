@@ -442,8 +442,9 @@ class SalesOrderShipmentSaveAfter implements ObserverInterface
     /**
      * Busca en Hop el envío de un despacho sin confirmar antes de crearlo.
      *
-     * - Hop tiene los bultos del pedido (mismo correo y precio, tantos como envíos de Magento):
-     *   se guardan sus números de seguimiento y etiquetas, sin crear otro envío ("Despachado").
+     * - Hop tiene los bultos del pedido (mismo correo y punto de retiro, tantos como envíos de
+     *   Magento): se guardan sus números de seguimiento y etiquetas, sin crear otro envío
+     *   ("Despachado").
      * - Hop tiene envíos con la referencia que no corresponden, o más o menos bultos que envíos:
      *   no se crea otro envío ("Ya existe en Hop", para revisarlo en el panel de Hop).
      * - La búsqueda falla: no se crea nada; sigue sin confirmar, así que el próximo intento vuelve

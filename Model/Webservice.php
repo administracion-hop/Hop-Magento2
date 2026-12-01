@@ -1408,14 +1408,14 @@ class Webservice
         }
 
         $pickupPoint = $this->orderPickupPointRepository->getByOrderId((int)$order->getId());
-        $matching = $this->matchingShipmentsByPoint(
-            $live,
-            (string)$order->getCustomerEmail(),
-            $pickupPoint
-                ? [(string)$pickupPoint->getPickupPointId(), (string)$pickupPoint->getOriginalPickupPointId()]
-                : []
-        );
+        $orderPoints = $pickupPoint
+            ? [(string)$pickupPoint->getPickupPointId(), (string)$pickupPoint->getOriginalPickupPointId()]
+            : [];
+        $matching = $this->matchingShipmentsByPoint($live, (string)$order->getCustomerEmail(), $orderPoints);
         if (!$matching) {
+            $this->_helper->log('Referencia ' . $reference . ': ' . count($live) . ' bulto(s) en Hop, ninguno'
+                . ' corresponde al pedido (' . self::EXISTING_MISMATCH . ')');
+            $this->logFoundShipments($reference, $live, (string)$order->getCustomerEmail(), $orderPoints);
             return ['result' => self::EXISTING_MISMATCH, 'shipments' => []];
         }
         usort($matching, static function ($a, $b) {
@@ -1424,7 +1424,39 @@ class Webservice
         $result = count($matching) === $expectedBultos ? self::EXISTING_FOUND : self::EXISTING_AMBIGUOUS;
         $this->_helper->log('Referencia ' . $reference . ': ' . count($matching) . ' bulto(s) en Hop que corresponden'
             . ' al pedido, se esperaban ' . $expectedBultos . ' (' . $result . ')');
+        if ($result === self::EXISTING_AMBIGUOUS) {
+            $this->logFoundShipments($reference, $live, (string)$order->getCustomerEmail(), $orderPoints);
+        }
         return ['result' => $result, 'shipments' => $matching];
+    }
+
+    /**
+     * Deja en el registro qué encontró la búsqueda cuando no se pudo recuperar el envío.
+     *
+     * Una línea por bulto vigente: número de seguimiento, estado, fecha estimada de despacho (Hop
+     * no informa la fecha de creación) y si coinciden el correo del cliente y el punto de retiro.
+     * No guarda el correo ni otros datos del cliente.
+     *
+     * @param string $reference
+     * @param array $rows bultos vigentes de search_shipments
+     * @param string $customerEmail
+     * @param string[] $orderPoints puntos de retiro del pedido
+     * @return void
+     */
+    private function logFoundShipments(string $reference, array $rows, $customerEmail, array $orderPoints): void
+    {
+        foreach ($rows as $row) {
+            $this->_helper->log(sprintf(
+                'Referencia %s: bulto en Hop %s, estado %s, fecha estimada de despacho %s,'
+                . ' correo del cliente %s, punto de retiro %s',
+                $reference,
+                (string)($row['tracking_nro'] ?? '') ?: 'sin número de seguimiento',
+                (string)($row['status'] ?? '') ?: 'sin estado',
+                (string)($row['estimated_dropoff_date'] ?? '') ?: 'sin fecha',
+                $this->sameCustomerEmail($row, $customerEmail) ? 'coincide' : 'no coincide',
+                $this->samePickupPoint($row, $orderPoints) ? 'coincide' : 'no coincide'
+            ));
+        }
     }
 
     /**
@@ -1442,21 +1474,45 @@ class Webservice
      */
     private function matchingShipmentsByPoint(array $rows, $customerEmail, array $orderPoints): array
     {
-        $orderPoints = array_filter($orderPoints, 'strlen');
-        $email = strtolower(trim((string)$customerEmail));
-        if (!$orderPoints || $email === '') {
-            return [];
-        }
-        return array_values(array_filter($rows, static function ($shipment) use ($email, $orderPoints) {
-            if (!is_array($shipment) || strtolower(trim((string)($shipment['client_email'] ?? ''))) !== $email) {
-                return false;
-            }
-            $hopPoints = array_filter([
-                (string)($shipment['pickup_point_id'] ?? ''),
-                (string)($shipment['original_pickup_point_id'] ?? ''),
-            ], 'strlen');
-            return (bool)array_intersect($hopPoints, $orderPoints);
+        return array_values(array_filter($rows, function ($shipment) use ($customerEmail, $orderPoints) {
+            return is_array($shipment)
+                && $this->sameCustomerEmail($shipment, $customerEmail)
+                && $this->samePickupPoint($shipment, $orderPoints);
         }));
+    }
+
+    /**
+     * Si una fila de search_shipments es del mismo correo del cliente.
+     *
+     * Se compara sin distinguir mayúsculas ni espacios. Sin correo en el pedido no coincide ninguna.
+     *
+     * @param array $shipment
+     * @param string $customerEmail
+     * @return bool
+     */
+    private function sameCustomerEmail(array $shipment, $customerEmail): bool
+    {
+        $email = strtolower(trim((string)$customerEmail));
+        return $email !== '' && strtolower(trim((string)($shipment['client_email'] ?? ''))) === $email;
+    }
+
+    /**
+     * Si una fila de search_shipments es del mismo punto de retiro.
+     *
+     * Del lado de Hop, el punto actual o el original; del lado del pedido, cualquiera de
+     * $orderPoints. Sin punto conocido en el pedido no coincide ninguna.
+     *
+     * @param array $shipment
+     * @param string[] $orderPoints
+     * @return bool
+     */
+    private function samePickupPoint(array $shipment, array $orderPoints): bool
+    {
+        $hopPoints = array_filter([
+            (string)($shipment['pickup_point_id'] ?? ''),
+            (string)($shipment['original_pickup_point_id'] ?? ''),
+        ], 'strlen');
+        return (bool)array_intersect($hopPoints, array_filter($orderPoints, 'strlen'));
     }
 
     /**

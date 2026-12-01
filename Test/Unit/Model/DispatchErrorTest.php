@@ -45,6 +45,47 @@ class DispatchErrorTest extends TestCase
         $this->assertNotNull(DispatchError::getInstruction(DispatchError::CODE_CREDENTIALS));
     }
 
+    public function testDispatchStateReadsTheRecord(): void
+    {
+        $this->assertNull(DispatchError::dispatchState(null));
+        $this->assertSame(
+            ['status' => 'failed', 'error' => 'motivo', 'code' => DispatchError::CODE_CLIENT_ID, 'attempts' => 2],
+            DispatchError::dispatchState(new \Magento\Framework\DataObject([
+                'status_shipment' => 'failed',
+                'last_error' => 'motivo',
+                'last_error_code' => DispatchError::CODE_CLIENT_ID,
+                'attempts' => '2',
+            ]))
+        );
+    }
+
+    /**
+     * @return array [antes, después, credenciales repetidas cuentan, motivo esperado]
+     */
+    public static function attemptReasonCases(): array
+    {
+        $credentials = ['status' => 'failed', 'error' => 'Hop rechazó las credenciales', 'code' => DispatchError::CODE_CREDENTIALS, 'attempts' => 0];
+        $clientId = ['status' => 'failed', 'error' => 'falta el documento', 'code' => DispatchError::CODE_CLIENT_ID, 'attempts' => 1];
+        return [
+            'fallo nuevo' => [null, $clientId, false, 'falta el documento'],
+            'mismo motivo con un intento más' => [$clientId, array_merge($clientId, ['attempts' => 2]), false, 'falta el documento'],
+            'el intento no registró nada' => [$clientId, $clientId, true, null],
+            'credenciales repetidas en "Enviar a HOP"' => [$credentials, $credentials, false, null],
+            'credenciales repetidas en la acción masiva' => [$credentials, $credentials, true, 'Hop rechazó las credenciales'],
+            'despachado' => [$clientId, ['status' => 'completed', 'error' => '', 'code' => '', 'attempts' => 1], true, null],
+            'fallido sin motivo' => [null, ['status' => 'failed', 'error' => '', 'code' => '', 'attempts' => 1], true, null],
+            'sin registro' => [null, null, true, null],
+        ];
+    }
+
+    /**
+     * @dataProvider attemptReasonCases
+     */
+    public function testAttemptReason(?array $before, ?array $after, bool $repeatedCredentials, ?string $expected): void
+    {
+        $this->assertSame($expected, DispatchError::attemptReason($before, $after, $repeatedCredentials));
+    }
+
     public function testReferenceInUseCannotBeRetried(): void
     {
         $this->assertFalse(DispatchError::isRetryable(DispatchError::CODE_REFERENCE_IN_USE));

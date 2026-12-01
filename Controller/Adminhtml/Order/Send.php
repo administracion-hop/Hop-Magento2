@@ -132,7 +132,9 @@ class Send extends \Magento\Backend\App\Action
      * un error de conexión). Si el intento registró un fallo en el pedido, ese motivo es el que
      * explica lo que pasó, el mismo que muestra el bloque Hop del pedido: se muestra solo ese y se
      * descartan los avisos del intento. Si no registró nada, el motivo guardado es de un fallo
-     * anterior y no explica este: quedan los avisos del intento y el mensaje genérico.
+     * anterior y no explica este: quedan los avisos del intento y el mensaje genérico. La regla es
+     * la de la acción masiva (DispatchError::attemptReason), salvo el rechazo por credenciales
+     * repetido: acá ya lo explican los avisos del intento.
      *
      * @param \Magento\Sales\Model\Order $order
      * @param int $orderId
@@ -146,10 +148,10 @@ class Send extends \Magento\Backend\App\Action
             return;
         }
 
-        $after = $this->dispatchState($orderId);
-        if ($after !== null && $after !== $before && $after['status'] === 'failed' && $after['error'] !== '') {
+        $reason = DispatchError::attemptReason($before, $this->dispatchState($orderId));
+        if ($reason !== null) {
             $this->messageManager->getMessages(true);
-            $this->messageManager->addErrorMessage(__('Error al enviar la orden a Hop: %1', $after['error']));
+            $this->messageManager->addErrorMessage(__('Error al enviar la orden a Hop: %1', $reason));
             return;
         }
 
@@ -190,20 +192,11 @@ class Send extends \Magento\Backend\App\Action
      * motivo guardado es de este intento.
      *
      * @param int $orderId
-     * @return array|null [status, error, code, attempts]
+     * @return array|null ver DispatchError::dispatchState
      */
     private function dispatchState($orderId)
     {
-        $hopEnvios = $this->hopEnviosRepository->getByOrderId((int)$orderId);
-        if (!$hopEnvios) {
-            return null;
-        }
-        return [
-            'status' => (string)$hopEnvios->getStatusShipment(),
-            'error' => (string)$hopEnvios->getLastError(),
-            'code' => (string)$hopEnvios->getLastErrorCode(),
-            'attempts' => (int)$hopEnvios->getAttempts(),
-        ];
+        return DispatchError::dispatchState($this->hopEnviosRepository->getByOrderId((int)$orderId));
     }
 
     /**

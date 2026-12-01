@@ -247,6 +247,55 @@ class DispatchError
     }
 
     /**
+     * Estado del despacho, para comparar antes y después de un intento (ver attemptReason).
+     *
+     * @param \Hop\Envios\Model\HopEnvios|null $hopEnvios
+     * @return array|null ['status', 'error', 'code', 'attempts'], o null si no hay registro
+     */
+    public static function dispatchState($hopEnvios): ?array
+    {
+        if (!$hopEnvios) {
+            return null;
+        }
+        return [
+            'status' => (string)$hopEnvios->getStatusShipment(),
+            'error' => (string)$hopEnvios->getLastError(),
+            'code' => (string)$hopEnvios->getLastErrorCode(),
+            'attempts' => (int)$hopEnvios->getAttempts(),
+        ];
+    }
+
+    /**
+     * Motivo del fallo que explica un intento de despacho, o null si el intento no registró uno.
+     *
+     * Lo usan "Enviar a HOP" (Order\Send) y "Despachar a Hop" (Order\MassDispatch), con el estado
+     * leído antes y después del intento (dispatchState). Solo vale el motivo que registró este
+     * intento: si el registro no cambió, el motivo guardado es de un fallo anterior y no explica
+     * este.
+     *
+     * Un rechazo por credenciales que se repite deja el registro idéntico (mismo texto y
+     * markFailed no suma intentos). "Enviar a HOP" muestra en ese caso los avisos del intento, que
+     * ya dicen que Hop rechazó las credenciales. La acción masiva descarta esos avisos y no le
+     * queda otro mensaje: pasa $repeatedCredentials en true para que el motivo de credenciales
+     * guardado cuente igual.
+     *
+     * @param array|null $before estado antes del intento
+     * @param array|null $after estado después del intento
+     * @param bool $repeatedCredentials el motivo de credenciales vale aunque el registro no cambie
+     * @return string|null
+     */
+    public static function attemptReason(?array $before, ?array $after, bool $repeatedCredentials = false): ?string
+    {
+        if ($after === null || $after['status'] !== 'failed' || $after['error'] === '') {
+            return null;
+        }
+        if ($after !== $before) {
+            return $after['error'];
+        }
+        return $repeatedCredentials && $after['code'] === self::CODE_CREDENTIALS ? $after['error'] : null;
+    }
+
+    /**
      * Si el despacho se puede volver a intentar (solo o con "Enviar a HOP").
      *
      * @param string|null $code

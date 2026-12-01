@@ -289,7 +289,10 @@ pedido se despacha igual que con el botón **Enviar a HOP** del pedido.
   - **con error**: los que Hop rechazó, con el motivo que devolvió Hop. Un pedido cuyos
     envíos ya se habían mandado todos a Hop no se vuelve a mandar: aparece acá con el motivo
     *Ya creado en Hop con bultos rechazados* y pasa a **Parcial** (o, si Hop había aceptado
-    todos los bultos, aparece entre los despachados y pasa a **Despachado**).
+    todos los bultos, aparece entre los despachados y pasa a **Despachado**). Si el intento
+    falla sin dejar un motivo nuevo en el pedido, aparece con *error al enviar a Hop*; un
+    rechazo de credenciales siempre aparece con su motivo, aunque sea el mismo del intento
+    anterior.
 - Motivos por los que un pedido se omite:
 
 | Motivo en el aviso | Qué hacer |

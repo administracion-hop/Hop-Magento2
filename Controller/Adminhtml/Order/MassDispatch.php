@@ -138,10 +138,11 @@ class MassDispatch extends Action implements HttpPostActionInterface
             }
 
             try {
+                $before = DispatchError::dispatchState($hopEnvios);
                 if ($this->shippingMethodHelper->retryDispatch($order)) {
                     $dispatched[] = $increment;
                 } else {
-                    $failed[] = $increment . ' (' . $this->lastError((int)$order->getId()) . ')';
+                    $failed[] = $increment . ' (' . $this->lastError((int)$order->getId(), $before) . ')';
                 }
             } catch (\Exception $e) {
                 // Un pedido roto no puede frenar el lote: se registra y se sigue.
@@ -224,13 +225,19 @@ class MassDispatch extends Action implements HttpPostActionInterface
      * que el registro que teníamos antes del intento todavía no lo tiene.
      *
      * @param int $orderId
+     * @param array|null $before estado del despacho antes del intento (DispatchError::dispatchState)
      * @return string
      */
-    private function lastError(int $orderId): string
+    private function lastError(int $orderId, ?array $before): string
     {
-        $hopEnvios = $this->hopEnviosRepository->getByOrderId($orderId);
-        return $hopEnvios && $hopEnvios->getLastError()
-            ? (string)$hopEnvios->getLastError()
-            : (string)__('error al enviar a Hop');
+        // Solo el motivo que registró este intento, con la misma regla que Order\Send. Además vale
+        // un rechazo por credenciales repetido: el lote descarta los avisos de Webservice, que en
+        // "Enviar a HOP" son los que dicen que Hop rechazó las credenciales.
+        $reason = DispatchError::attemptReason(
+            $before,
+            DispatchError::dispatchState($this->hopEnviosRepository->getByOrderId($orderId)),
+            true
+        );
+        return $reason ?? (string)__('error al enviar a Hop');
     }
 }

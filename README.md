@@ -1,77 +1,93 @@
-# Módulo de envíos HOP para Magento 2
+# Módulo de envíos Hop para Magento 2
 
-Este plugin oficial de **Envíos Hop** permite integrar fácilmente el servicio en tu sitio **Magento 2**. Está desarrollado sobre la base del SDK oficial de HOP, asegurando compatibilidad y facilidad de uso.
+Módulo oficial de **Hop Envíos** para tiendas **Magento 2**. Ofrece en el checkout el envío a
+puntos de retiro Hop con el precio ya cotizado, deja que el comprador elija el punto en un
+mapa, despacha los pedidos a Hop y descarga las etiquetas desde el panel de administración.
 
-## Documentación
+## Guías
 
-- [Instalación y configuración inicial](docs/instalacion.md)
-- [Guía de uso](docs/guia-usuario.md)
-- [Envíos multibulto](docs/multibulto-guia-admin.md)
-- [Configuración para Perú (Ubigeo)](docs/peru-ubigeo.md)
+| Guía | Para quién |
+|---|---|
+| [Instalación y configuración inicial](docs/instalacion.md) | Quien instala el módulo en el servidor y lo conecta con Hop. |
+| [Guía del administrador](docs/administrador/indice.md) | Quien opera la tienda desde el panel de administración de Magento. |
+| [Guía del comprador](docs/comprador.md) | Quien compra en la tienda y retira el pedido en un punto Hop. |
 
-## Requisitos
+<!-- Inicio del bloque compartido con README.md. Si cambias algo dentro de este bloque, copia el bloque entero en el otro archivo: los dos tienen que quedar iguales. -->
 
-- Magento 2.0.x o superior.
+## Antes de empezar
 
-## Instalación
+Necesitas:
 
-   ```bash
-   composer require hopenvios/magento2
-   ```
+- **Magento 2.4 o superior**, con acceso a la consola del servidor (`bin/magento`).
+- **Composer** y una cuenta en [Magento Marketplace](https://commercemarketplace.adobe.com/)
+  para generar las claves de descarga.
+- **Credenciales de Hop**: Client ID, Secret key, Email, Password y Seller Code. Hay
+  credenciales distintas para pruebas (sandbox) y para producción. Solicítalas a
+  [Hop Envíos](https://www.hopenvios.com.ar/).
+- **Una clave de Google Maps** (API key), a cargo de la tienda. Se usa para mostrar el mapa
+  de puntos de retiro en el checkout.
+- **Las tareas programadas de Magento (cron) en funcionamiento.** El módulo las usa para
+  actualizar los puntos de retiro, despachar pedidos automáticamente y descargar las
+  etiquetas. El detalle está en la sección «Tareas programadas» de la guía de instalación.
 
-### Modo de Desarrollador
+## Instalación por consola
 
-Para habilitar el módulo en modo de desarrollador, sigue estos pasos:
+### Descargar el módulo
 
-1. Configura el modo de desarrollador:
-   ```bash
-   php bin/magento deploy:mode:set developer
-   ```
+```bash
+composer require hopenvios/magento2
+```
 
-2. Habilita el módulo:
-   ```bash
-   php bin/magento module:enable Hop_Envios
-   ```
+Si Composer pide usuario y contraseña, usa las claves de acceso de tu cuenta de Magento
+Marketplace: la **Public Key** es el usuario y la **Private Key** es la contraseña. Se
+generan desde *My Profile → Access Keys → Create A New Access Key*.
 
-3. Actualiza la configuración del módulo:
-   ```bash
-   php bin/magento setup:upgrade
-   ```
+### Habilitar el módulo en producción
 
-4. Despliega el contenido estático:
-   ```bash
-   php bin/magento setup:static-content:deploy es_AR en_US
-   ```
+```bash
+php bin/magento deploy:mode:set production
+php bin/magento module:enable Hop_Envios
+php bin/magento setup:upgrade
+php bin/magento setup:di:compile
+php bin/magento setup:static-content:deploy es_AR en_US
+```
 
-5. Compila el código de dependencias:
-   ```bash
-   php bin/magento setup:di:compile
-   ```
+Ajusta la lista de idiomas de `setup:static-content:deploy` a los que usa la tienda.
 
-### Modo de Producción
+### Habilitar el módulo en un ambiente de desarrollo o de pruebas
 
-Para habilitar el módulo en modo de producción, sigue estos pasos:
+En un ambiente de pruebas alcanza con el modo de desarrollo (developer), que no necesita
+compilar:
 
-1. Habilita el módulo:
-   ```bash
-   php bin/magento module:enable Hop_Envios
-   ```
+```bash
+php bin/magento deploy:mode:set developer
+php bin/magento module:enable Hop_Envios
+php bin/magento setup:upgrade
+php bin/magento setup:static-content:deploy -f
+```
 
-2. Actualiza la configuración del módulo:
-   ```bash
-   php bin/magento setup:upgrade
-   ```
+### Permisos de archivos
 
-3. Configura el modo de producción:
-   ```bash
-   php bin/magento deploy:mode:set production
-   ```
+Después de instalar, deja los permisos de `pub/`, `var/` y `generated/` como los usa el resto
+de la instalación de Magento. No hace falta usar `777`.
 
-## Credenciales
-Las credenciales para el entorno de testing y el entorno productivo deben ser solicitadas a [HOP Envíos](https://www.hopenvios.com.ar/).
+### Qué crea la instalación
+
+- El menú **Envíos Hop** en la barra lateral del panel de administración, con las entradas
+  **Verificador**, **Configuración** y **Métodos de envío**.
+- Tres atributos de producto para las medidas: **Alto (cm)**, **Largo (cm)** y **Ancho (cm)**.
+  El módulo los usa para cotizar. Si la tienda ya tiene sus propios atributos de medidas, se
+  pueden usar esos en su lugar desde la configuración del módulo.
+
+<!-- Fin del bloque compartido con README.md. -->
+
+## Siguiente paso
+
+Con el módulo instalado, sigue con la conexión con Hop y la habilitación del método de envío
+en la [guía de instalación](docs/instalacion.md#configurar-la-conexión-con-hop).
 
 ---
 
 ### Autor
 
-[HOP Envíos](https://www.hopenvios.com.ar/)
+[Hop Envíos](https://www.hopenvios.com.ar/)

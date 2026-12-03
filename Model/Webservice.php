@@ -148,6 +148,20 @@ class Webservice
     protected $lastStatus = null;
 
     /**
+     * HTTP status real de la última página de error del servidor de Hop (ver isServerErrorPage).
+     *
+     * @var int|null
+     */
+    protected $serverErrorStatus = null;
+
+    /** Resultados de findExistingShipment(). */
+    public const EXISTING_FOUND = 'found';
+    public const EXISTING_AMBIGUOUS = 'ambiguous';
+    public const EXISTING_MISMATCH = 'mismatch';
+    public const EXISTING_NONE = 'none';
+    public const EXISTING_ERROR = 'error';
+
+    /**
      * Hop rechazó las credenciales en este proceso (una carga de página o una corrida de una
      * tarea programada). Mientras esté en true no se vuelve a llamar a Hop: con credenciales
      * rechazadas cada cotización hacía hasta cinco llamadas. Se reinicia al cambiar de vista de
@@ -1018,6 +1032,13 @@ class Webservice
         $this->_helper->log('Request POST: ' . $url);
         $this->_helper->log($responseObject, false, true);
 
+        if ($this->isServerErrorPage($responseJson)) {
+            $error = $this->serverErrorPageMessage();
+            $this->_helper->log($error, true);
+            $this->messageManager->addErrorMessage($error);
+            return ['error' => $error];
+        }
+
         if (isset($responseObject->tracking_nro)) {
             return $responseJson;
         } else {
@@ -1082,6 +1103,52 @@ class Webservice
                 'error' => $error
             );
         }
+    }
+
+    /**
+     * Si la respuesta del despacho es un error del servidor de Hop aunque venga con un 4xx: un
+     * cuerpo que no es JSON (por ejemplo, la página "502 Bad Gateway" de un intermediario con
+     * código 400). Hop responde sus rechazos siempre en JSON; una página así no dice nada del
+     * pedido, así que se trata como falta de respuesta y se reintenta por tiempo, como un 5xx.
+     *
+     * Quedan afuera el 429 (Hop pide frenar, no reintentar) y el 401 (lo resuelve curl()
+     * iniciando sesión de nuevo). Mismo criterio que login() para las credenciales.
+     *
+     * Si devuelve true deja lastStatus en 0 para que markFailed() agende el reintento: el
+     * código real queda en el mensaje (serverErrorPageMessage) y en el registro de Hop.
+     *
+     * @param string|false $body
+     * @return bool
+     */
+    protected function isServerErrorPage($body)
+    {
+        $status = (int)$this->lastStatus;
+        if (!is_string($body) || $status < 400 || $status >= 500 || $status === 401 || $status === 429) {
+            return false;
+        }
+        json_decode($body);
+        if (json_last_error() === JSON_ERROR_NONE) {
+            return false;
+        }
+        $this->serverErrorStatus = $status;
+        $this->lastStatus = 0;
+        return true;
+    }
+
+    /**
+     * Mensaje para el admin cuando Hop respondió una página de error (ver isServerErrorPage).
+     *
+     * El texto va en una sola línea para que se pueda traducir.
+     *
+     * @return string
+     */
+    protected function serverErrorPageMessage()
+    {
+        return (string)__(
+            // phpcs:ignore Generic.Files.LineLength.TooLong
+            'Hop respondió con una página de error (HTTP %1) en lugar de su respuesta habitual. No es un rechazo del pedido: suele ser un problema temporal del servidor de Hop. Si se repite después de los reintentos automáticos, avisale al equipo técnico.',
+            $this->serverErrorStatus
+        );
     }
 
     /**
@@ -1212,6 +1279,14 @@ class Webservice
             return false;
         }
 
+        if ($this->isServerErrorPage($responseJson)) {
+            $error = (string)__('Error en respuesta multibulto de Hop: %1', $this->serverErrorPageMessage());
+            $this->_helper->log('[multibulto] ' . $error, true);
+            $this->messageManager->addErrorMessage($error);
+            $this->lastMultibultoError = $error;
+            return false;
+        }
+
         $responseArray = json_decode($responseJson, true);
         if (!is_array($responseArray)) {
             $error = __('Error: respuesta multibulto no es array. Raw: ') . $responseJson;
@@ -1281,6 +1356,200 @@ class Webservice
     }
 
     /**
+     * Busca en Hop los bultos ya creados con la referencia del pedido, antes de crear su envío.
+     *
+     * Hop devuelve una fila por bulto (con número de seguimiento, etiqueta, correo del cliente y
+     * punto de retiro) y la lista vacía si no hay ninguno. Una referencia puede tener filas de
+     * otras tiendas o envíos duplicados: solo cuentan las del mismo correo del cliente y el mismo
+     * punto de retiro que el pedido (ver matchingShipmentsByPoint). No se compara el precio, como
+     * en findShipmentByReferenceId: Hop guarda su precio estimado, que no coincide con el costo de
+     * envío del pedido cuando la tienda cobra otro (envío gratis, valor fijo, promociones). No trae
+     * a qué bulto corresponde cada fila: se ordenan por número de seguimiento, que Hop asigna en el
+     * orden de los bultos.
+     *
+     * Resultados (clave 'result'):
+     * - EXISTING_FOUND: tantas filas que coinciden como bultos se esperaban ('shipments').
+     * - EXISTING_AMBIGUOUS: coinciden más o menos filas que bultos esperados.
+     * - EXISTING_MISMATCH: hay filas, pero ninguna corresponde al pedido.
+     * - EXISTING_NONE: Hop no tiene envíos con esa referencia (o solo anulados).
+     * - EXISTING_ERROR: la búsqueda no se pudo hacer (sin respuesta, código que no es 2xx o
+     *   respuesta sin el formato esperado).
+     *
+     * @param \Magento\Sales\Model\Order $order
+     * @param int $expectedBultos envíos de Magento del pedido
+     * @return array ['result' => EXISTING_*, 'shipments' => array]
+     */
+    public function findExistingShipment($order, int $expectedBultos): array
+    {
+        $this->ensureInitialized();
+        $this->lastStatus = null;
+        $reference = $this->_helper->getSellerCode($this->storeId) . '-' . $order->getIncrementId();
+        $this->_helper->log('Buscando en Hop un envío existente con la referencia ' . $reference);
+
+        $response = $this->curl('GET', 'api.hopenvios.com.ar/api/v1/search_shipments', ['reference' => $reference]);
+        $decoded = is_string($response) ? json_decode($response, true) : null;
+        if ($response === false
+            || $this->lastStatus < 200
+            || $this->lastStatus >= 300
+            || !is_array($decoded)
+            || !isset($decoded['data'])
+            || !is_array($decoded['data'])
+        ) {
+            $this->_helper->log('No se pudo buscar en Hop la referencia ' . $reference
+                . ' (HTTP ' . (int)$this->lastStatus . ')', true);
+            return ['result' => self::EXISTING_ERROR, 'shipments' => []];
+        }
+        // Un envío anulado en Hop (estado ANU, "Anulado") no cuenta: no se va a entregar.
+        $live = array_values(array_filter($decoded['data'], function ($row) {
+            return is_array($row) && !$this->isAnnulled($row);
+        }));
+        if (!$live) {
+            return ['result' => self::EXISTING_NONE, 'shipments' => []];
+        }
+
+        $pickupPoint = $this->orderPickupPointRepository->getByOrderId((int)$order->getId());
+        $orderPoints = $pickupPoint
+            ? [(string)$pickupPoint->getPickupPointId(), (string)$pickupPoint->getOriginalPickupPointId()]
+            : [];
+        $matching = $this->matchingShipmentsByPoint($live, (string)$order->getCustomerEmail(), $orderPoints);
+        if (!$matching) {
+            $this->_helper->log('Referencia ' . $reference . ': ' . count($live) . ' bulto(s) en Hop, ninguno'
+                . ' corresponde al pedido (' . self::EXISTING_MISMATCH . ')');
+            $this->logFoundShipments($reference, $live, (string)$order->getCustomerEmail(), $orderPoints);
+            return ['result' => self::EXISTING_MISMATCH, 'shipments' => []];
+        }
+        usort($matching, static function ($a, $b) {
+            return strnatcmp((string)($a['tracking_nro'] ?? ''), (string)($b['tracking_nro'] ?? ''));
+        });
+        $result = count($matching) === $expectedBultos ? self::EXISTING_FOUND : self::EXISTING_AMBIGUOUS;
+        $this->_helper->log('Referencia ' . $reference . ': ' . count($matching) . ' bulto(s) en Hop que corresponden'
+            . ' al pedido, se esperaban ' . $expectedBultos . ' (' . $result . ')');
+        if ($result === self::EXISTING_AMBIGUOUS) {
+            $this->logFoundShipments($reference, $live, (string)$order->getCustomerEmail(), $orderPoints);
+        }
+        return ['result' => $result, 'shipments' => $matching];
+    }
+
+    /**
+     * Deja en el registro qué encontró la búsqueda cuando no se pudo recuperar el envío.
+     *
+     * Una línea por bulto vigente: número de seguimiento, estado, fecha estimada de despacho (Hop
+     * no informa la fecha de creación) y si coinciden el correo del cliente y el punto de retiro.
+     * No guarda el correo ni otros datos del cliente.
+     *
+     * @param string $reference
+     * @param array $rows bultos vigentes de search_shipments
+     * @param string $customerEmail
+     * @param string[] $orderPoints puntos de retiro del pedido
+     * @return void
+     */
+    private function logFoundShipments(string $reference, array $rows, $customerEmail, array $orderPoints): void
+    {
+        foreach ($rows as $row) {
+            $this->_helper->log(sprintf(
+                'Referencia %s: bulto en Hop %s, estado %s, fecha estimada de despacho %s,'
+                . ' correo del cliente %s, punto de retiro %s',
+                $reference,
+                (string)($row['tracking_nro'] ?? '') ?: 'sin número de seguimiento',
+                (string)($row['status'] ?? '') ?: 'sin estado',
+                (string)($row['estimated_dropoff_date'] ?? '') ?: 'sin fecha',
+                $this->sameCustomerEmail($row, $customerEmail) ? 'coincide' : 'no coincide',
+                $this->samePickupPoint($row, $orderPoints) ? 'coincide' : 'no coincide'
+            ));
+        }
+    }
+
+    /**
+     * Filas de search_shipments del mismo correo del cliente y el mismo punto de retiro.
+     *
+     * El correo se compara sin distinguir mayúsculas ni espacios.
+     * Del lado de Hop se acepta el punto actual o el original (Hop puede reasignar el punto de un
+     * envío); del lado del pedido, el punto actual o el elegido en el checkout ("Cambiar punto
+     * Hop"). Sin punto conocido en el pedido no corresponde ninguna fila.
+     *
+     * @param array $rows
+     * @param string $customerEmail
+     * @param string[] $orderPoints puntos de retiro del pedido
+     * @return array
+     */
+    private function matchingShipmentsByPoint(array $rows, $customerEmail, array $orderPoints): array
+    {
+        return array_values(array_filter($rows, function ($shipment) use ($customerEmail, $orderPoints) {
+            return is_array($shipment)
+                && $this->sameCustomerEmail($shipment, $customerEmail)
+                && $this->samePickupPoint($shipment, $orderPoints);
+        }));
+    }
+
+    /**
+     * Si una fila de search_shipments es del mismo correo del cliente.
+     *
+     * Se compara sin distinguir mayúsculas ni espacios. Sin correo en el pedido no coincide ninguna.
+     *
+     * @param array $shipment
+     * @param string $customerEmail
+     * @return bool
+     */
+    private function sameCustomerEmail(array $shipment, $customerEmail): bool
+    {
+        $email = strtolower(trim((string)$customerEmail));
+        return $email !== '' && strtolower(trim((string)($shipment['client_email'] ?? ''))) === $email;
+    }
+
+    /**
+     * Si una fila de search_shipments es del mismo punto de retiro.
+     *
+     * Del lado de Hop, el punto actual o el original; del lado del pedido, cualquiera de
+     * $orderPoints. Sin punto conocido en el pedido no coincide ninguna.
+     *
+     * @param array $shipment
+     * @param string[] $orderPoints
+     * @return bool
+     */
+    private function samePickupPoint(array $shipment, array $orderPoints): bool
+    {
+        $hopPoints = array_filter([
+            (string)($shipment['pickup_point_id'] ?? ''),
+            (string)($shipment['original_pickup_point_id'] ?? ''),
+        ], 'strlen');
+        return (bool)array_intersect($hopPoints, array_filter($orderPoints, 'strlen'));
+    }
+
+    /**
+     * Si una fila de search_shipments es un envío anulado en Hop (no se va a entregar).
+     *
+     * @param array $shipment
+     * @return bool
+     */
+    private function isAnnulled(array $shipment): bool
+    {
+        return in_array(strtoupper((string)($shipment['status'] ?? '')), ['ANU', 'E-ANU'], true);
+    }
+
+    /**
+     * Filas de search_shipments que corresponden al pedido.
+     *
+     * Corresponden las que tienen el mismo correo del cliente y el mismo precio estimado que el
+     * costo de envío del pedido. Un envío anulado nunca corresponde: no se va a entregar.
+     *
+     * @param array $rows
+     * @param string $customerEmail
+     * @param float|string|null $shippingAmount
+     * @return array
+     */
+    private function matchingShipments(array $rows, $customerEmail, $shippingAmount): array
+    {
+        $expectedPrice = number_format((float)$shippingAmount, 2, '.', '');
+        return array_values(array_filter($rows, function ($shipment) use ($customerEmail, $expectedPrice) {
+            return is_array($shipment)
+                && !$this->isAnnulled($shipment)
+                && isset($shipment['client_email'], $shipment['estimated_price'])
+                && $shipment['client_email'] === $customerEmail
+                && number_format((float)$shipment['estimated_price'], 2, '.', '') === $expectedPrice;
+        }));
+    }
+
+    /**
      * Search for an existing shipment by reference ID and validate it belongs to the same order.
      *
      * @param string $referenceId
@@ -1305,19 +1574,10 @@ class Webservice
 
         $expectedPrice = number_format((float)$shippingAmount, 2, '.', '');
 
-        foreach ($searchResponse['data'] as $shipment) {
-            $foundPrice = isset($shipment['estimated_price'])
-                ? number_format((float)$shipment['estimated_price'], 2, '.', '')
-                : null;
-
-            if (isset($shipment['client_email']) &&
-                $shipment['client_email'] === $customerEmail &&
-                $foundPrice !== null &&
-                $foundPrice === $expectedPrice
-            ) {
-                $this->_helper->log('Found matching existing shipment for reference: ' . $referenceId);
-                return json_encode($shipment);
-            }
+        $matching = $this->matchingShipments($searchResponse['data'], $customerEmail, $shippingAmount);
+        if ($matching) {
+            $this->_helper->log('Found matching existing shipment for reference: ' . $referenceId);
+            return json_encode($matching[0]);
         }
 
         $this->_helper->log(

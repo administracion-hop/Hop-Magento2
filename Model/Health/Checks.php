@@ -5,7 +5,7 @@ namespace Hop\Envios\Model\Health;
 /**
  * Revisiones del verificador de configuración y conexión con Hop (tarea 12908).
  *
- * Hay tres familias, según dónde se calculan (ver docs/verificador-guia.md):
+ * Hay tres familias, según dónde se calculan (ver docs/administrador/verificador.md):
  * - Contra Hop o el catálogo (REMOTE): las corre Runner en la tarea de 6 horas y al guardar la
  *   configuración de Hop, y guarda el resultado en hop_envios_health_check. Las credenciales
  *   además las actualizan las llamadas normales a Hop (ver CredentialState).

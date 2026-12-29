@@ -110,6 +110,7 @@ class ChangeEligibilityTest extends TestCase
     /**
      * @dataProvider closedStates
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('closedStates')]
     public function testCanceledOrClosedOrder(string $state): void
     {
         $this->assertSame(
@@ -126,6 +127,7 @@ class ChangeEligibilityTest extends TestCase
     /**
      * @dataProvider openStates
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('openStates')]
     public function testHoldedAndPaymentReviewAreAllowed(string $state): void
     {
         $this->dispatchStatus->method('hasDispatchStarted')->willReturn(false);

@@ -143,7 +143,6 @@ class WebserviceCredentialsTest extends TestCase
         // Otro despacho del mismo proceso falla antes de llamar a Hop (por ejemplo, sin punto de
         // retiro): createShipping() pone lastStatus en null al empezar.
         $lastStatus = new \ReflectionProperty($this->webservice, 'lastStatus');
-        $lastStatus->setAccessible(true);
         $lastStatus->setValue($this->webservice, null);
         $this->assertTrue($this->webservice->isCredentialsRejected());
         $this->assertFalse($this->webservice->wasRejectedByCredentials());
@@ -199,6 +198,7 @@ class WebserviceCredentialsTest extends TestCase
     /**
      * @dataProvider notRejections
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('notRejections')]
     public function testOnlyRealRejectionsCountAsRejected($status, $body): void
     {
         $this->responses = [[$status, $body]];
@@ -224,6 +224,7 @@ class WebserviceCredentialsTest extends TestCase
     /**
      * @dataProvider rejectionsWithHopErrors
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('rejectionsWithHopErrors')]
     public function testHopErrorsAreRejection($status, $body): void
     {
         $this->responses = [[$status, $body]];
@@ -261,6 +262,7 @@ class WebserviceCredentialsTest extends TestCase
     /**
      * @dataProvider sellerCases
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('sellerCases')]
     public function testSellerStatus($sellerResponse, $expected): void
     {
         $this->responses = [$this->okLogin(), $sellerResponse];

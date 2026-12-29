@@ -164,6 +164,7 @@ class GenarateShipmentCredentialsRetryTest extends TestCase
     /**
      * @dataProvider closedStates
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('closedStates')]
     public function testCanceledOrClosedOrdersAreNotRetried($state): void
     {
         $this->order->method('getState')->willReturn($state);

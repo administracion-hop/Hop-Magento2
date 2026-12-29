@@ -90,6 +90,7 @@ class HopPriceCalculatorTest extends TestCase
     /**
      * @dataProvider adjustmentCases
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('adjustmentCases')]
     public function testAdjustMatchesLegacyCarrier(float $cost, $percentageRate, $fixedValue): void
     {
         $this->configure($percentageRate, $fixedValue);

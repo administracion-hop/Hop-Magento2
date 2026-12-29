@@ -80,6 +80,7 @@ class ConfigChecksTest extends TestCase
     /**
      * @dataProvider missingDispatchData
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('missingDispatchData')]
     public function testDispatchDataMissing($field, $value): void
     {
         $this->config[$field] = $value;
@@ -131,6 +132,7 @@ class ConfigChecksTest extends TestCase
     /**
      * @dataProvider demoModeCases
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('demoModeCases')]
     public function testDemoMode($isDemo, $isProductive, $expectWarning): void
     {
         $this->config['design/head/demonotice'] = $isDemo;

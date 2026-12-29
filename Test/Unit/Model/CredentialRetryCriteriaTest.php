@@ -31,6 +31,7 @@ class CredentialRetryCriteriaTest extends TestCase
     /**
      * @dataProvider orders
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('orders')]
     public function testIsOrderEligible($state, $days, $expected): void
     {
         $now = strtotime('2026-11-12 12:00:00 UTC');

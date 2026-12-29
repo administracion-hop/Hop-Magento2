@@ -58,13 +58,14 @@ class ChangePointPostTest extends TestCase
 
         $this->customerSession = $this->getMockBuilder(CustomerSession::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['isLoggedIn', 'getCustomerId', 'getData'])
             // setData is resolved by SessionManager::__call() onto the session storage
-            ->addMethods(['setData'])
+            ->onlyMethods(['isLoggedIn', 'getCustomerId', 'getData', '__call'])
             ->getMock();
         $this->customerSession->method('getCustomerId')->willReturn(7);
         $this->customerSession->method('getData')->willReturnCallback(fn ($key) => $this->sessionData[$key] ?? null);
-        $this->customerSession->method('setData')->willReturnCallback(function ($key, $value) {
+        $this->customerSession->method('__call')->willReturnCallback(function ($method, $args) {
+            $this->assertSame('setData', $method);
+            [$key, $value] = $args;
             $this->sessionData[$key] = $value;
             return $this->customerSession;
         });
@@ -177,6 +178,7 @@ class ChangePointPostTest extends TestCase
     /**
      * @dataProvider unquotedCodes
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('unquotedCodes')]
     public function testRejectionsBeforeQuotingDontSpendAttempts(string $code): void
     {
         $this->customerSession->method('isLoggedIn')->willReturn(true);

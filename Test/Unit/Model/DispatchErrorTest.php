@@ -28,9 +28,16 @@ class DispatchErrorTest extends TestCase
     /**
      * @dataProvider messageCases
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('messageCases')]
     public function testClassify($message, $expected): void
     {
         $this->assertSame($expected, DispatchError::classify($message));
+    }
+
+    public function testOrderWithoutErrorHasNoInstruction(): void
+    {
+        $this->assertNull(DispatchError::getInstruction(null));
+        $this->assertNotNull(DispatchError::getInstruction(DispatchError::CODE_CLIENT_ID));
     }
 
     public function testCredentialsAreNotRetriedByTime(): void

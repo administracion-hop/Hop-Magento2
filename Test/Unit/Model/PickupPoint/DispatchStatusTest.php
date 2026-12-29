@@ -58,6 +58,7 @@ class DispatchStatusTest extends TestCase
     /**
      * @dataProvider dispatchStartedCases
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('dispatchStartedCases')]
     public function testHasDispatchStarted(?string $status, ?string $errorCode, int $shipments, bool $expected): void
     {
         $this->repository->method('getByOrderId')->with(10)->willReturn(

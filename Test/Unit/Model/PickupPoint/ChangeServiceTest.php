@@ -259,6 +259,7 @@ class ChangeServiceTest extends TestCase
     /**
      * @dataProvider eligibilityResults
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('eligibilityResults')]
     public function testIneligibleOrdersAreRejectedBeforeAnythingElse(string $eligibility, string $expectedCode): void
     {
         $eligibilityMock = $this->createMock(ChangeEligibility::class);

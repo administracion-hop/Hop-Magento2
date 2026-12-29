@@ -112,16 +112,10 @@ class LabelGeneratorPlugin
                         }
 
                         // Normalize CMYK→RGB via GD so Zend_Pdf_Image can embed the JPEG.
-                        if ($imageData && function_exists('imagecreatefromstring')) {
-                            $img = @imagecreatefromstring($imageData);
-                            if ($img !== false) {
-                                ob_start();
-                                imagejpeg($img, null, 95);
-                                $normalized = ob_get_clean();
-                                if ($normalized && strlen($normalized) > 100) {
-                                    $imageData = $normalized;
-                                }
-                            }
+                        $normalized = $this->toJpeg((string)$imageData);
+                        if ($normalized !== null) {
+                            $imageData = $normalized;
+                            $filePath = $mediapath . pathinfo($filename, PATHINFO_FILENAME) . '.jpg';
                         }
 
                         file_put_contents($filePath, $imageData);
@@ -217,16 +211,10 @@ class LabelGeneratorPlugin
                     }
 
                     // Normalize CMYK→RGB via GD so Zend_Pdf_Image can embed the JPEG.
-                    if (function_exists('imagecreatefromstring')) {
-                        $img = @imagecreatefromstring($imageData);
-                        if ($img !== false) {
-                            ob_start();
-                            imagejpeg($img, null, 95);
-                            $normalized = ob_get_clean();
-                            if ($normalized && strlen($normalized) > 100) {
-                                $imageData = $normalized;
-                            }
-                        }
+                    $normalized = $this->toJpeg((string)$imageData);
+                    if ($normalized !== null) {
+                        $imageData = $normalized;
+                        $filePath = $mediaPath . pathinfo($filename, PATHINFO_FILENAME) . '.jpg';
                     }
 
                     file_put_contents($filePath, $imageData);
@@ -269,4 +257,33 @@ class LabelGeneratorPlugin
         return [$labelsContent];
     }
 
+    /**
+     * Pasa la imagen a JPEG RGB sobre fondo blanco. El archivo tiene que guardarse como .jpg:
+     * Zend_Pdf_Image elige el lector por la extensión y rechaza un JPEG con nombre .png.
+     *
+     * @param string $imageData
+     * @return string|null null si no se pudo convertir
+     */
+    private function toJpeg(string $imageData): ?string
+    {
+        if ($imageData === '' || !function_exists('imagecreatefromstring')) {
+            return null;
+        }
+        $image = @imagecreatefromstring($imageData);
+        if ($image === false) {
+            return null;
+        }
+
+        $width = imagesx($image);
+        $height = imagesy($image);
+        $background = imagecreatetruecolor($width, $height);
+        imagefill($background, 0, 0, imagecolorallocate($background, 255, 255, 255));
+        imagecopy($background, $image, 0, 0, 0, 0, $width, $height);
+
+        ob_start();
+        imagejpeg($background, null, 95);
+        $jpeg = ob_get_clean();
+
+        return $jpeg && strlen($jpeg) > 100 ? $jpeg : null;
+    }
 }

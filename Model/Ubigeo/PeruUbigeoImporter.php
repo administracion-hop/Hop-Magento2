@@ -142,8 +142,8 @@ class PeruUbigeoImporter
         if ($handle === false) {
             throw new \RuntimeException('Peru ubigeo import aborted: unable to read CSV file at ' . $path);
         }
-        fgetcsv($handle); // skip header
-        while (($line = fgetcsv($handle)) !== false) {
+        fgetcsv($handle, null, ',', '"', '\\'); // skip header
+        while (($line = fgetcsv($handle, null, ',', '"', '\\')) !== false) {
             if (count($line) < 4) {
                 continue;
             }

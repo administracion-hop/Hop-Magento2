@@ -141,7 +141,7 @@ class DispatchError
      */
     public static function getInstruction($code)
     {
-        return self::INSTRUCTIONS[$code] ?? null;
+        return self::INSTRUCTIONS[$code ?? ''] ?? null;
     }
 
     /**

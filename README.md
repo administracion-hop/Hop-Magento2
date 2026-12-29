@@ -11,7 +11,13 @@ Este plugin oficial de **Envíos Hop** permite integrar fácilmente el servicio 
 
 ## Requisitos
 
-- Magento 2.0.x o superior.
+- PHP 8.1, 8.2, 8.3, 8.4 o 8.5.
+- Magento 2.4.4 o superior.
+
+La versión de PHP también tiene que ser una de las que admite tu versión de Magento.
+
+> **Versiones 1.24.0 a 1.28.0:** también necesitan PHP 8.1 o superior, aunque no lo declaren.
+> Composer permite instalarlas en una tienda con PHP 7.4, pero ahí no funcionan.
 
 ## Instalación
 

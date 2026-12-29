@@ -13,7 +13,8 @@ está en la [Guía de uso](guia-usuario.md).
 
 Necesitás:
 
-- **Magento 2** instalado y acceso a la consola del servidor (`bin/magento`).
+- **Magento 2.4.4 o superior** instalado y acceso a la consola del servidor (`bin/magento`).
+- **PHP 8.1, 8.2, 8.3, 8.4 o 8.5**, en una versión que también admita tu Magento.
 - **Composer**, y una cuenta en [Magento Marketplace](https://commercemarketplace.adobe.com/)
   para generar las claves de descarga.
 - **Credenciales de Hop**: Client ID, Secret key, Email, Password y Seller Code. Las
